@@ -1,18 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
-import {
-  GAMES,
-  POINTS_BY_ROUND,
-  allGameIds,
-  getGameById,
-} from './config/bracket-2026'
+import { ALL_GAME_IDS, POINTS_BY_ROUND } from './config/bracket'
 import type { Picks } from './config/bracketTypes'
-import { BracketGameCard } from './components/BracketGameCard'
+import { SEASONS, type Season } from './config/seasons'
+import { BracketBoard } from './components/BracketBoard'
+import { EntryPage } from './components/EntryPage'
 import {
   coerceOfficialResultsByFeeds,
   dependentGameIds,
 } from './lib/bracketResolve'
-import { POOL_NHL_PATH_YEAR } from './config/poolNhl'
 import {
   loadNhlLastSyncAt,
   loadResults,
@@ -23,41 +18,14 @@ import {
   type ScoreOverride,
   type ScoreOverrides,
 } from './lib/persistence'
+import { entryYear } from './lib/entryCode'
 import { fetchNhlPlayoffBracket } from './lib/fetchNhlPlayoffBracket'
 import { buildOfficialResultsFromNhlBracket } from './lib/syncNhlToPoolResults'
 import { buildLeaderboard } from './lib/rankings'
 import { buildSeriesCorrectAudit } from './lib/seriesCorrectAudit'
 import { buildWinProjection } from './lib/winProjection'
-import type { ParticipantsFile } from './config/participantsFromExcel.schema'
-import poolFile from './config/participantsFromExcel.json' with { type: 'json' }
-import officialResultsBaseline from './config/officialResultsBaseline.json' with { type: 'json' }
-import seriesScoresBaselineRaw from './config/seriesScoresBaseline.json' with { type: 'json' }
 import './App.css'
 
-const poolData = poolFile as ParticipantsFile
-const { players: poolPlayers } = poolData
-
-type SeriesScore = { topWins: number; bottomWins: number }
-const seriesScoresBaseline: Record<string, SeriesScore> = (() => {
-  const raw = seriesScoresBaselineRaw as Record<string, unknown>
-  const out: Record<string, SeriesScore> = {}
-  for (const [k, v] of Object.entries(raw)) {
-    if (
-      k.startsWith('$') ||
-      typeof v !== 'object' ||
-      v == null ||
-      !('topWins' in v) ||
-      !('bottomWins' in v)
-    )
-      continue
-    out[k] = v as SeriesScore
-  }
-  return out
-})()
-
-const FINAL_ID = 'g15' as const
-const ADMIN_EMAIL = 'hondo4185@gmail.com'
-const ADMIN_EMAIL_STORAGE_KEY = 'hockey26.adminAccountEmail'
 const RAW_PICK_COLUMNS = [
   ['1A', 'g1'],
   ['1B', 'g2'],
@@ -79,39 +47,24 @@ const ROUND_LABELS = ['R1', 'R2', 'R3', 'Final'] as const
 
 type RoundIndex = 0 | 1 | 2 | 3
 type ScoreField = 'total' | RoundIndex
-type Page = 'public' | 'winpct' | 'admin'
+type Page = 'public' | 'winpct' | 'entry' | 'player' | 'admin'
+type Route = { page: Page; /** Entry code or player id. */ param: string }
 
-function normalizeAccountEmail(email: string): string {
-  return email.trim().toLowerCase()
-}
-
-function getPageFromHash(): Page {
-  if (typeof window === 'undefined') return 'public'
-  const hash = window.location.hash.toLowerCase()
-  if (hash === '#admin') return 'admin'
-  if (hash === '#win' || hash === '#winpct') return 'winpct'
-  return 'public'
-}
-
-function loadAdminAccountEmail(): string | null {
-  if (typeof localStorage === 'undefined') return null
-  try {
-    return localStorage.getItem(ADMIN_EMAIL_STORAGE_KEY)
-  } catch {
-    return null
-  }
-}
-
-function saveAdminAccountEmail(email: string | null): void {
-  if (typeof localStorage === 'undefined') return
-  try {
-    if (email == null) {
-      localStorage.removeItem(ADMIN_EMAIL_STORAGE_KEY)
-    } else {
-      localStorage.setItem(ADMIN_EMAIL_STORAGE_KEY, email)
-    }
-  } catch {
-    // ignore quota / private mode
+function routeFromHash(): Route {
+  const [page = '', ...rest] = window.location.hash.replace(/^#/, '').split('/')
+  const param = rest.join('/')
+  switch (page.toLowerCase()) {
+    case 'admin':
+      return { page: 'admin', param }
+    case 'win':
+    case 'winpct':
+      return { page: 'winpct', param }
+    case 'entry':
+      return { page: 'entry', param }
+    case 'player':
+      return { page: 'player', param }
+    default:
+      return { page: 'public', param: '' }
   }
 }
 
@@ -131,16 +84,12 @@ function emptyPicksForIds(ids: readonly string[]): Picks {
 }
 
 /**
- * Shipped playoff snapshot: localStorage first, then keys in
- * `officialResultsBaseline.json` override (so curated nulls like g2 stay
- * in-progress even if an old save had MIN winning DAL/MIN). Remove a key
- * from that file when you want saves / NHL sync to own that slot again.
+ * This browser's saved results, with the shipped winners on top, so an old save
+ * never hides a series that has since been decided.
  */
-function mergeOfficialResultsBaseline(saved: Picks): Picks {
-  const empty = emptyPicksForIds([...allGameIds])
-  const baseline = officialResultsBaseline as Picks
-  const merged = { ...empty, ...saved, ...baseline }
-  return coerceOfficialResultsByFeeds(merged, GAMES)
+function mergeResults(saved: Picks, season: Season): Picks {
+  const merged = { ...emptyPicksForIds(ALL_GAME_IDS), ...saved, ...season.results }
+  return coerceOfficialResultsByFeeds(merged, season.games)
 }
 
 function applyScoreOverrides(
@@ -194,28 +143,58 @@ function formatChampionPct(value: number): string {
 }
 
 export default function App() {
-  const [page, setPage] = useState<Page>(() => getPageFromHash())
-  const [adminAccountEmail, setAdminAccountEmail] = useState<string | null>(
-    loadAdminAccountEmail,
+  const [route, setRoute] = useState<Route>(routeFromHash)
+  const [year, setYear] = useState(SEASONS[0]!.year)
+
+  useEffect(() => {
+    const onHashChange = () => setRoute(routeFromHash())
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  // A shared entry link opens in its own season.
+  const linkedYear = route.page === 'entry' ? entryYear(route.param) : null
+  const season =
+    SEASONS.find((s) => s.year === (linkedYear ?? year)) ?? SEASONS[0]!
+
+  // Keyed by season, so every page starts fresh when the season changes.
+  return (
+    <SeasonPages
+      key={season.year}
+      season={season}
+      route={route}
+      onYear={(next) => {
+        setYear(next)
+        if (route.param) window.location.hash = ''
+      }}
+    />
   )
-  const [adminEmailInput, setAdminEmailInput] = useState(
-    () => loadAdminAccountEmail() ?? '',
-  )
-  const [adminEmailError, setAdminEmailError] = useState<string | null>(null)
+}
+
+function SeasonPages({
+  season,
+  route: { page, param },
+  onYear,
+}: {
+  season: Season
+  route: Route
+  onYear: (year: number) => void
+}) {
+  const { year, games: GAMES, players: poolPlayers, seriesScores } = season
   const [results, setResults] = useState<Picks>(() =>
-    mergeOfficialResultsBaseline(loadResults()),
+    mergeResults(loadResults(year), season),
   )
   const [nhlError, setNhlError] = useState<string | null>(null)
-  const [nhlLastSyncAt, setNhlLastSyncAt] = useState<string | null>(
-    loadNhlLastSyncAt,
+  const [nhlLastSyncAt, setNhlLastSyncAt] = useState<string | null>(() =>
+    loadNhlLastSyncAt(year),
   )
   const [nhlBusy, setNhlBusy] = useState(false)
   const [scoreOverrides, setScoreOverrides] =
-    useState<ScoreOverrides>(loadScoreOverrides)
+    useState<ScoreOverrides>(() => loadScoreOverrides(year))
 
   const calculatedRankings = useMemo(
     () => buildLeaderboard(poolPlayers, results, GAMES),
-    [results],
+    [results, poolPlayers, GAMES],
   )
 
   const rankings = useMemo(
@@ -235,43 +214,33 @@ export default function App() {
 
   const seriesCorrectAudit = useMemo(
     () => buildSeriesCorrectAudit(poolPlayers, results, GAMES),
-    [results],
+    [results, poolPlayers, GAMES],
   )
 
   const winProjection = useMemo(
     () => buildWinProjection(poolPlayers, results, GAMES),
-    [results],
+    [results, poolPlayers, GAMES],
   )
 
   const undecidedSeries = useMemo(
-    () => allGameIds.filter((id) => (results[id] ?? null) == null).length,
+    () => ALL_GAME_IDS.filter((id) => (results[id] ?? null) == null).length,
     [results],
   )
 
   const hasOfficialResults = useMemo(
-    () => allGameIds.some((id) => (results[id] ?? null) != null),
+    () => ALL_GAME_IDS.some((id) => (results[id] ?? null) != null),
     [results],
   )
 
-  const isAdminAccount =
-    normalizeAccountEmail(adminAccountEmail ?? '') === ADMIN_EMAIL
-  const isAdminPage = page === 'admin'
-  const canUseDataActions = isAdminPage && isAdminAccount
+  const canUseDataActions = page === 'admin'
 
   useEffect(() => {
-    const onHashChange = () => setPage(getPageFromHash())
-    window.addEventListener('hashchange', onHashChange)
-    onHashChange()
-    return () => window.removeEventListener('hashchange', onHashChange)
-  }, [])
+    saveResults(year, results)
+  }, [year, results])
 
   useEffect(() => {
-    saveResults(results)
-  }, [results])
-
-  useEffect(() => {
-    saveScoreOverrides(scoreOverrides)
-  }, [scoreOverrides])
+    saveScoreOverrides(year, scoreOverrides)
+  }, [year, scoreOverrides])
 
   const onResults = useCallback((gameId: string, abbr: string) => {
     setResults((prev) => {
@@ -281,7 +250,7 @@ export default function App() {
       }
       return next
     })
-  }, [])
+  }, [GAMES])
 
   const onScoreOverride = useCallback(
     (playerId: string, field: ScoreField, value: number | null) => {
@@ -348,45 +317,59 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
 
+  const goEntry = useCallback(() => {
+    window.location.hash = 'entry'
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [])
+
   const goAdmin = useCallback(() => {
     window.location.hash = 'admin'
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
 
-  const onAdminSignIn = useCallback(
-    (event: FormEvent<HTMLFormElement>) => {
-      event.preventDefault()
-      const trimmed = adminEmailInput.trim()
-      if (normalizeAccountEmail(trimmed) !== ADMIN_EMAIL) {
-        setAdminEmailError('That account is not allowed to access admin tools.')
-        return
-      }
-
-      saveAdminAccountEmail(trimmed)
-      setAdminAccountEmail(trimmed)
-      setAdminEmailError(null)
-    },
-    [adminEmailInput],
+  const nav = (
+    <PageNav
+      page={page}
+      year={year}
+      onYear={onYear}
+      onPublic={goPublic}
+      onWinPct={goWinPct}
+      onEntry={goEntry}
+      onAdmin={goAdmin}
+    />
   )
 
-  const onAdminSignOut = useCallback(() => {
-    saveAdminAccountEmail(null)
-    setAdminAccountEmail(null)
-    setAdminEmailInput('')
-  }, [])
-
-  if (isAdminPage && !isAdminAccount) {
+  if (page === 'entry') {
     return (
-      <AdminGate
-        email={adminEmailInput}
-        error={adminEmailError}
-        onEmailChange={(value) => {
-          setAdminEmailInput(value)
-          setAdminEmailError(null)
-        }}
-        onSubmit={onAdminSignIn}
-        onBack={goPublic}
-      />
+      <div className="app">
+        <header className="app__header">{nav}</header>
+        <EntryPage key={param} season={season} code={param} />
+      </div>
+    )
+  }
+
+  const player =
+    page === 'player' ? poolPlayers.find((p) => p.id === param) : undefined
+  if (player) {
+    const row = rankingsById.get(player.id)!
+    return (
+      <div className="app">
+        <header className="app__header">
+          {nav}
+          <div className="app__titleRow">
+            <div>
+              <p className="app__eyebrow">{year} playoff pool</p>
+              <h1>{player.name}’s bracket</h1>
+            </div>
+          </div>
+          <p className="app__lede">
+            {row.total} point{row.total === 1 ? '' : 's'}, rank {row.rank} of{' '}
+            {poolPlayers.length}. Green picks were right and struck-out picks were
+            wrong.
+          </p>
+        </header>
+        <BracketBoard games={GAMES} state={player.picks} results={results} mode="picks" />
+      </div>
     )
   }
 
@@ -394,33 +377,16 @@ export default function App() {
     return (
       <div className="app">
         <header className="app__header">
-          <PageNav
-            page={page}
-            onPublic={goPublic}
-            onWinPct={goWinPct}
-            onAdmin={goAdmin}
-            canUseDataActions={canUseDataActions}
-            adminAccountEmail={adminAccountEmail}
-            onSignOut={onAdminSignOut}
-          />
+          {nav}
           <div className="app__titleRow">
             <div>
-              <p className="app__eyebrow">Playoff pool</p>
+              <p className="app__eyebrow">{year} playoff pool</p>
               <h1>Win percentage</h1>
             </div>
           </div>
           <p className="app__lede">
             Projected chance to win the pool and pick accuracy for every entry
-            in the import. Chance to win re-projects whenever official results
-            change. Open{' '}
-            <button
-              type="button"
-              className="app__inlistLink"
-              onClick={goPublic}
-            >
-              Public results
-            </button>{' '}
-            for the bracket and full standings.
+            in the pool. The chances change whenever a series is decided.
           </p>
         </header>
         <main>
@@ -436,44 +402,10 @@ export default function App() {
   return (
     <div className="app">
       <header className="app__header">
-        <PageNav
-          page={page}
-          onPublic={goPublic}
-          onWinPct={goWinPct}
-          onAdmin={goAdmin}
-          canUseDataActions={canUseDataActions}
-          adminAccountEmail={adminAccountEmail}
-          onSignOut={onAdminSignOut}
-        />
-        <ol className="app__howTo">
-          <li>
-            <button
-              type="button"
-              className="app__inlistLink"
-              onClick={goOfficial}
-            >
-              Official results
-            </button>
-            {canUseDataActions
-              ? ` show what actually happened. Update them manually or sync from the NHL after each series is decided.`
-              : ` show what actually happened. Data updates live on the admin page.`}
-          </li>
-          <li>
-            <button
-              type="button"
-              className="app__inlistLink"
-              onClick={goStandings}
-            >
-              Pool standings
-            </button>
-            {canUseDataActions
-              ? ` show the results for every already-picked bracket; admins can adjust the numbers directly in the grid.`
-              : ` show the results for every already-picked bracket in read-only mode.`}
-          </li>
-        </ol>
+        {nav}
         <div className="app__titleRow">
           <div>
-            <p className="app__eyebrow">Playoff pool</p>
+            <p className="app__eyebrow">{year} playoff pool</p>
             <h1>Stanley Cup pool results</h1>
           </div>
           {!hasOfficialResults ? (
@@ -509,38 +441,33 @@ export default function App() {
           ) : null}
         </div>
         <p className="app__lede">
-          Scoring by round: 1-2-4-8. This page shows the official bracket and
-          compiled results for every already-picked bracket in the import.
-          Points appear once each series is decided. The{' '}
+          Each correct series is worth 1, 2, 4 or 8 points by round, counted once the
+          series is decided. Choose a name in the{' '}
           <button
             type="button"
             className="app__inlistLink"
             onClick={goStandings}
           >
             pool standings
-          </button>
-          {canUseDataActions
-            ? ` rank everyone in the import, with admin edits in the grid taking precedence.`
-            : ` rank everyone in the import.`}
+          </button>{' '}
+          to see that bracket.
         </p>
         {canUseDataActions ? (
           <details className="app__meta">
-            <summary>Data sources &amp; dev commands</summary>
+            <summary>Where the data comes from</summary>
             <p className="app__sub">
-              Regenerate the bracket and standings from the workbook:{' '}
-              <code className="app__code">Hockey Tracking.xlsx</code> →{' '}
-              <code className="app__code">npm run pool:from-excel</code> (or{' '}
-              <code className="app__code">bracket:from-excel</code> /{' '}
-              <code className="app__code">participants:from-excel</code> only).
-              Official NHL sync (when a matchup matches a real series) uses the
-              path year in <code className="app__code">src/config/poolNhl.ts</code>.
+              This season is <code className="app__code">src/config/seasons/{year}.json</code>.
+              Changes made on this page stay in this browser. To publish them, run{' '}
+              <code className="app__code">npm run stats:update</code> for results or{' '}
+              <code className="app__code">npm run entries:add</code> for people’s entry
+              links, then commit the file.
             </p>
           </details>
         ) : null}
         <div id="region-official-results" className="app__toolbar">
           <div className="app__mode">
             <span className="app__modeLabel">
-              {canUseDataActions ? 'Admin official bracket' : 'Official bracket'}
+              {canUseDataActions ? 'Try out results' : 'Official bracket'}
             </span>
           </div>
           {canUseDataActions ? (
@@ -561,11 +488,11 @@ export default function App() {
                   setNhlBusy(true)
                   setNhlError(null)
                   try {
-                    const data = await fetchNhlPlayoffBracket(POOL_NHL_PATH_YEAR)
+                    const data = await fetchNhlPlayoffBracket(year)
                     const next = buildOfficialResultsFromNhlBracket(data, GAMES)
                     setResults(next)
                     const at = new Date().toISOString()
-                    saveNhlLastSyncAt(at)
+                    saveNhlLastSyncAt(year, at)
                     setNhlLastSyncAt(at)
                   } catch (e) {
                     setNhlError(
@@ -580,15 +507,15 @@ export default function App() {
               >
                 {nhlBusy
                   ? 'Loading...'
-                  : `Sync from NHL (year ${POOL_NHL_PATH_YEAR})`}
+                  : `Sync ${year} from NHL`}
               </button>
             </div>
           ) : null}
         </div>
         <p className="app__modeHint">
           {canUseDataActions
-            ? 'Official results drive the pool standings below. In-progress series stay empty until someone clinches, so points lag the live schedule.'
-            : 'Official results drive the pool standings below. Open the admin page to change winners, sync from NHL, or adjust scores.'}
+            ? 'Try out results and scores here. Changes are saved in this browser only and nobody else sees them.'
+            : 'Official results drive the pool standings below.'}
         </p>
         {nhlLastSyncAt ? (
           <p className="app__nhlTrust" role="status">
@@ -602,186 +529,32 @@ export default function App() {
         ) : null}
       </header>
 
-      <main className="bracket" id="bracket-main">
-        <h2 className="bracket__confHeading bracket__confHeading--west">
-          Western Conference
-        </h2>
-        <h2 className="bracket__confHeading bracket__confHeading--championship">
-          Championship
-        </h2>
-        <h2 className="bracket__confHeading bracket__confHeading--east">
-          Eastern Conference
-        </h2>
-
-        <div className="bracket__col bracket__col--left">
-          <div className="bracket__rounds">
-            <div className="bracket__roundGroup">
-              <h3 className="bracket__roundTitle">First round</h3>
-              <div className="bracket__r1Grid">
-                {(['g1', 'g2', 'g3', 'g4'] as const).map((id) => {
-                  const g = getGameById(id)
-                  if (!g) return null
-                  return (
-                    <BracketGameCard
-                      key={id}
-                      game={g}
-                      state={results}
-                      mode="results"
-                      layout="bracket"
-                      interactive={canUseDataActions}
-                      seriesScore={seriesScoresBaseline[id] ?? null}
-                      onPick={onResults}
-                    />
-                  )
-                })}
-              </div>
-            </div>
-            <div className="bracket__roundGroup">
-              <h3 className="bracket__roundTitle">Second round</h3>
-              <div className="bracket__r2Row">
-                {(['g9', 'g10'] as const).map((id) => {
-                  const g = getGameById(id)
-                  if (!g) return null
-                  return (
-                    <BracketGameCard
-                      key={id}
-                      game={g}
-                      state={results}
-                      mode="results"
-                      layout="bracket"
-                      interactive={canUseDataActions}
-                      seriesScore={seriesScoresBaseline[id] ?? null}
-                      onPick={onResults}
-                    />
-                  )
-                })}
-              </div>
-            </div>
-            <div className="bracket__roundGroup">
-              <h3 className="bracket__roundTitle">Conference finals</h3>
-              {(() => {
-                const g = getGameById('g13')
-                if (!g) return null
-                return (
-                  <BracketGameCard
-                    key="g13"
-                    game={g}
-                    state={results}
-                    mode="results"
-                    layout="bracket"
-                    interactive={canUseDataActions}
-                    onPick={onResults}
-                  />
-                )
-              })()}
-            </div>
-          </div>
-        </div>
-
-        <div className="bracket__col bracket__col--final">
-          <h3 className="bracket__roundTitle bracket__roundTitle--center">
-            Stanley Cup Final
-          </h3>
-          {(() => {
-            const g = getGameById(FINAL_ID)
-            if (!g) return null
-            return (
-              <BracketGameCard
-                key={FINAL_ID}
-                game={g}
-                state={results}
-                mode="results"
-                layout="bracket"
-                interactive={canUseDataActions}
-                onPick={onResults}
-              />
-            )
-          })()}
-        </div>
-
-        <div className="bracket__col bracket__col--right">
-          <div className="bracket__rounds">
-            <div className="bracket__roundGroup">
-              <h3 className="bracket__roundTitle">First round</h3>
-              <div className="bracket__r1Grid">
-                {(['g5', 'g6', 'g7', 'g8'] as const).map((id) => {
-                  const g = getGameById(id)
-                  if (!g) return null
-                  return (
-                    <BracketGameCard
-                      key={id}
-                      game={g}
-                      state={results}
-                      mode="results"
-                      layout="bracket"
-                      interactive={canUseDataActions}
-                      seriesScore={seriesScoresBaseline[id] ?? null}
-                      onPick={onResults}
-                    />
-                  )
-                })}
-              </div>
-            </div>
-            <div className="bracket__roundGroup">
-              <h3 className="bracket__roundTitle">Second round</h3>
-              <div className="bracket__r2Row">
-                {(['g11', 'g12'] as const).map((id) => {
-                  const g = getGameById(id)
-                  if (!g) return null
-                  return (
-                    <BracketGameCard
-                      key={id}
-                      game={g}
-                      state={results}
-                      mode="results"
-                      layout="bracket"
-                      interactive={canUseDataActions}
-                      seriesScore={seriesScoresBaseline[id] ?? null}
-                      onPick={onResults}
-                    />
-                  )
-                })}
-              </div>
-            </div>
-            <div className="bracket__roundGroup">
-              <h3 className="bracket__roundTitle">Conference finals</h3>
-              {(() => {
-                const g = getGameById('g14')
-                if (!g) return null
-                return (
-                  <BracketGameCard
-                    key="g14"
-                    game={g}
-                    state={results}
-                    mode="results"
-                    layout="bracket"
-                    interactive={canUseDataActions}
-                    onPick={onResults}
-                  />
-                )
-              })()}
-            </div>
-          </div>
-        </div>
-      </main>
+      <BracketBoard
+        games={GAMES}
+        state={results}
+        mode="results"
+        interactive={canUseDataActions}
+        seriesScores={seriesScores}
+        onPick={onResults}
+      />
 
       <section
         className={canUseDataActions ? 'standings standings--admin' : 'standings'}
         id="section-pool-standings"
-        aria-label={canUseDataActions ? 'Admin data grid' : 'Pool standings'}
+        aria-label={canUseDataActions ? 'What-if standings' : 'Pool standings'}
       >
         <h2 className="standings__title standings__title--emph">
-          {canUseDataActions ? 'Admin data grid' : 'Pool standings'}
+          {canUseDataActions ? 'What-if standings' : 'Pool standings'}
         </h2>
         <p className="standings__sub">
           {hasOfficialResults ? (
             <>
-              {poolPlayers.length} entries (Excel import), ranked on official
-              results from above. Round columns only include points from
+              {poolPlayers.length} entries, ranked on the official
+              results above. Round columns only include points from
               matchups with a decided winner (in-progress series stay at 0 for
               that slot).
               {canUseDataActions
-                ? ' Admin score edits in this grid take precedence.'
+                ? ' Scores you type here replace the calculated ones.'
                 : ''}
             </>
           ) : (
@@ -797,13 +570,13 @@ export default function App() {
               </button>
               {canUseDataActions
                 ? ' or use Sync from NHL.'
-                : ' from the admin page.'}
+                : '.'}
             </>
           )}
         </p>
         <p className="standings__hintMobile">
           {canUseDataActions
-            ? 'Full admin grid: all populated score columns are shown and can scroll horizontally on small screens.'
+            ? 'All populated score columns are shown and scroll horizontally on small screens.'
             : 'Compact view: rank, name, and total. Rotate or widen the screen to see R1-Final.'}
         </p>
         <div
@@ -837,7 +610,9 @@ export default function App() {
               {rankings.map((row) => (
                 <tr key={row.id}>
                   <td className="standings__num">{row.rank}</td>
-                  <td className="standings__name">{row.name}</td>
+                  <td className="standings__name">
+                    <a href={`#player/${row.id}`}>{row.name}</a>
+                  </td>
                   {canUseDataActions ? (
                     <EditableScoreCell
                       value={row.total}
@@ -921,7 +696,7 @@ export default function App() {
             Pick points alignment
           </h2>
           <p className="standings__sub">
-            Each cell shows the imported pick, official winner, and raw points
+            Each cell shows the pick, official winner, and raw points
             earned for that slot. Standings edits are shown separately as the
             adjusted total.
           </p>
@@ -933,7 +708,7 @@ export default function App() {
                   <th scope="col">Raw total</th>
                   <th scope="col">Adjusted total</th>
                   {RAW_PICK_COLUMNS.map(([header, gameId]) => {
-                    const game = getGameById(gameId)
+                    const game = GAMES.find((g) => g.id === gameId)
                     const points = game ? POINTS_BY_ROUND[game.round] : 0
                     return (
                       <th scope="col" key={gameId}>
@@ -963,7 +738,7 @@ export default function App() {
                         {adjusted?.total ?? calculated?.total ?? 0}
                       </td>
                       {RAW_PICK_COLUMNS.map(([header, gameId]) => {
-                        const game = getGameById(gameId)
+                        const game = GAMES.find((g) => g.id === gameId)
                         const pick = player.picks[gameId] ?? null
                         const winner = (results[gameId] as string | null) ?? null
                         const points =
@@ -1018,8 +793,8 @@ export default function App() {
             Correct series audit
           </h2>
           <p className="standings__sub">
-            Counts use raw imported picks against official winners before admin
-            score edits. Each bar shows how many entries correctly picked that
+            Counts use raw picks against official winners before
+            any typed scores. Each bar shows how many entries correctly picked that
             decided series, plus the matching names.
           </p>
           {seriesCorrectAudit.length > 0 ? (
@@ -1075,12 +850,10 @@ export default function App() {
             className="standings__title standings__title--emph"
             id="raw-hockey-tracking-title"
           >
-            Raw Hockey Tracking sheet
+            All picks
           </h2>
           <p className="standings__sub">
-            Raw import from <code className="app__code">{poolData.source}</code>,
-            including the original sheet numbers, calculated score numbers, and
-            unformatted pick columns.
+            Every entry with its number, scores and picks, by bracket column.
           </p>
           <div className="raw-sheet__tableWrap">
             <table className="raw-sheet__table">
@@ -1135,57 +908,45 @@ export default function App() {
 
 function PageNav({
   page,
+  year,
+  onYear,
   onPublic,
   onWinPct,
+  onEntry,
   onAdmin,
-  canUseDataActions,
-  adminAccountEmail,
-  onSignOut,
 }: {
   page: Page
+  year: number
+  onYear: (year: number) => void
   onPublic: () => void
   onWinPct: () => void
+  onEntry: () => void
   onAdmin: () => void
-  canUseDataActions: boolean
-  adminAccountEmail: string | null
-  onSignOut: () => void
 }) {
-  const linkClass = (active: boolean) =>
-    active ? 'app__navLink app__navLink--active' : 'app__navLink'
+  const link = (target: Page, label: string, onClick: () => void) => (
+    <button
+      type="button"
+      className={page === target ? 'app__navLink app__navLink--active' : 'app__navLink'}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  )
   return (
     <nav className="app__nav" aria-label="Page navigation">
-      <button
-        type="button"
-        className={linkClass(page === 'public')}
-        onClick={onPublic}
-      >
-        Public results
-      </button>
-      <button
-        type="button"
-        className={linkClass(page === 'winpct')}
-        onClick={onWinPct}
-      >
-        Win %
-      </button>
-      <button
-        type="button"
-        className={linkClass(page === 'admin')}
-        onClick={onAdmin}
-      >
-        Admin
-      </button>
-      {canUseDataActions ? (
-        <span className="app__adminStatus">
-          Signed in as {adminAccountEmail}
-          <button
-            type="button"
-            className="app__adminSignOut"
-            onClick={onSignOut}
-          >
-            Sign out
-          </button>
-        </span>
+      {link('public', 'Results', onPublic)}
+      {link('winpct', 'Win %', onWinPct)}
+      {link('entry', 'Make picks', onEntry)}
+      {link('admin', 'What if', onAdmin)}
+      {SEASONS.length > 1 ? (
+        <label className="app__season">
+          Season{' '}
+          <select value={year} onChange={(e) => onYear(Number(e.currentTarget.value))}>
+            {SEASONS.map((s) => (
+              <option key={s.year}>{s.year}</option>
+            ))}
+          </select>
+        </label>
       ) : null}
     </nav>
   )
@@ -1276,59 +1037,6 @@ function WinPercentTable({
         </table>
       </div>
     </section>
-  )
-}
-
-function AdminGate({
-  email,
-  error,
-  onEmailChange,
-  onSubmit,
-  onBack,
-}: {
-  email: string
-  error: string | null
-  onEmailChange: (value: string) => void
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void
-  onBack: () => void
-}) {
-  return (
-    <div className="app app--gate">
-      <section className="admin-gate" aria-labelledby="admin-gate-title">
-        <p className="app__eyebrow">Admin access</p>
-        <h1 id="admin-gate-title">Admin page</h1>
-        <p className="admin-gate__copy">
-          Data actions are only available to the {ADMIN_EMAIL} account.
-        </p>
-        <form className="admin-gate__form" onSubmit={onSubmit}>
-          <label className="admin-gate__label" htmlFor="admin-email">
-            Account email
-          </label>
-          <input
-            id="admin-email"
-            className="admin-gate__input"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(event) => onEmailChange(event.currentTarget.value)}
-            placeholder={ADMIN_EMAIL}
-          />
-          {error ? (
-            <p className="admin-gate__error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="admin-gate__actions">
-            <button type="submit" className="btn-primary">
-              Continue
-            </button>
-            <button type="button" className="btn-ghost" onClick={onBack}>
-              Back to public results
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
   )
 }
 

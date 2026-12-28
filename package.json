@@ -1,10 +1,10 @@
 {
   "name": "hockey26",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   },
   "scripts": {
     "dev": "vite",
@@ -13,11 +13,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "nhl:bracket:fetch": "node scripts/fetch-nhl-bracket.mjs",
-    "bracket:from-excel": "node scripts/excel-to-bracket.mjs",
-    "participants:from-excel": "node scripts/excel-to-participants.mjs",
-    "pool:from-excel": "node scripts/excel-to-bracket.mjs && node scripts/excel-to-participants.mjs",
-    "stats:update": "node scripts/update-stats.mjs"
+    "pool:from-excel": "node scripts/pool-from-excel.mjs",
+    "stats:update": "node scripts/update-stats.mjs",
+    "entries:add": "node scripts/add-entries.mjs"
   },
   "dependencies": {
     "react": "^19.2.5",

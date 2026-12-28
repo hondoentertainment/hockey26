@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { GAMES } from '../test/season2026'
 import { buildLeaderboard } from './rankings'
 
 describe('buildLeaderboard', () => {
@@ -18,6 +19,7 @@ describe('buildLeaderboard', () => {
         { id: 'c', name: 'C', picks: { g1: 'Y' } },
       ],
       { g1: 'X' },
+      GAMES,
     )
     expect(p[0]!.name).toBe('A')
     expect(p[0]!.total).toBe(1)
@@ -38,6 +40,7 @@ describe('buildLeaderboard', () => {
         { id: 'c', name: 'C', picks: { g1: 'Z' } },
       ],
       {},
+      GAMES,
     )
     expect(p.every((x) => x.rank === 1)).toBe(true)
   })

@@ -1,9 +1,12 @@
 import type { Picks } from '../config/bracketTypes'
 
-const KEY_PICKS = 'hockey26.picks'
-const KEY_RESULTS = 'hockey26.results'
-const KEY_NHL_LAST_SYNC = 'hockey26.nhlLastSyncAt'
-const KEY_SCORE_OVERRIDES = 'hockey26.scoreOverrides'
+/** 2026 keeps the names it had before the site covered more than one season. */
+const key = (year: number, name: string) =>
+  year === 2026 ? `hockey26.${name}` : `hockey26.${year}.${name}`
+
+const RESULTS = 'results'
+const NHL_LAST_SYNC = 'nhlLastSyncAt'
+const SCORE_OVERRIDES = 'scoreOverrides'
 
 export type ScoreOverride = {
   total?: number
@@ -12,10 +15,10 @@ export type ScoreOverride = {
 
 export type ScoreOverrides = Record<string, ScoreOverride>
 
-function readJson(key: string): Picks {
+function readJson(k: string): Picks {
   if (typeof localStorage === 'undefined') return {}
   try {
-    const raw = localStorage.getItem(key)
+    const raw = localStorage.getItem(k)
     if (!raw) return {}
     const p = JSON.parse(raw) as unknown
     if (p == null || typeof p !== 'object' || Array.isArray(p)) return {}
@@ -25,19 +28,19 @@ function readJson(key: string): Picks {
   }
 }
 
-function writeJson(key: string, value: Picks): void {
+function writeJson(k: string, value: Picks): void {
   if (typeof localStorage === 'undefined') return
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    localStorage.setItem(k, JSON.stringify(value))
   } catch {
     // ignore quota / private mode
   }
 }
 
-function loadScoreOverridesJson(): ScoreOverrides {
+function loadScoreOverridesJson(year: number): ScoreOverrides {
   if (typeof localStorage === 'undefined') return {}
   try {
-    const raw = localStorage.getItem(KEY_SCORE_OVERRIDES)
+    const raw = localStorage.getItem(key(year, SCORE_OVERRIDES))
     if (!raw) return {}
     const parsed = JSON.parse(raw) as unknown
     if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -82,44 +85,36 @@ function loadScoreOverridesJson(): ScoreOverrides {
   }
 }
 
-function saveScoreOverridesJson(value: ScoreOverrides): void {
+function saveScoreOverridesJson(year: number, value: ScoreOverrides): void {
   if (typeof localStorage === 'undefined') return
   try {
-    localStorage.setItem(KEY_SCORE_OVERRIDES, JSON.stringify(value))
+    localStorage.setItem(key(year, SCORE_OVERRIDES), JSON.stringify(value))
   } catch {
     // ignore quota / private mode
   }
 }
 
-export function loadPicks(): Picks {
-  return readJson(KEY_PICKS)
+export function loadResults(year: number): Picks {
+  return readJson(key(year, RESULTS))
 }
 
-export function savePicks(picks: Picks): void {
-  writeJson(KEY_PICKS, picks)
+export function saveResults(year: number, results: Picks): void {
+  writeJson(key(year, RESULTS), results)
 }
 
-export function loadResults(): Picks {
-  return readJson(KEY_RESULTS)
+export function loadScoreOverrides(year: number): ScoreOverrides {
+  return loadScoreOverridesJson(year)
 }
 
-export function saveResults(results: Picks): void {
-  writeJson(KEY_RESULTS, results)
-}
-
-export function loadScoreOverrides(): ScoreOverrides {
-  return loadScoreOverridesJson()
-}
-
-export function saveScoreOverrides(overrides: ScoreOverrides): void {
-  saveScoreOverridesJson(overrides)
+export function saveScoreOverrides(year: number, overrides: ScoreOverrides): void {
+  saveScoreOverridesJson(year, overrides)
 }
 
 /** ISO timestamp string from the last successful NHL sync, or null. */
-export function loadNhlLastSyncAt(): string | null {
+export function loadNhlLastSyncAt(year: number): string | null {
   if (typeof localStorage === 'undefined') return null
   try {
-    const raw = localStorage.getItem(KEY_NHL_LAST_SYNC)
+    const raw = localStorage.getItem(key(year, NHL_LAST_SYNC))
     if (!raw) return null
     const d = new Date(raw)
     return Number.isNaN(d.getTime()) ? null : raw
@@ -128,13 +123,13 @@ export function loadNhlLastSyncAt(): string | null {
   }
 }
 
-export function saveNhlLastSyncAt(iso: string | null): void {
+export function saveNhlLastSyncAt(year: number, iso: string | null): void {
   if (typeof localStorage === 'undefined') return
   try {
     if (iso == null) {
-      localStorage.removeItem(KEY_NHL_LAST_SYNC)
+      localStorage.removeItem(key(year, NHL_LAST_SYNC))
     } else {
-      localStorage.setItem(KEY_NHL_LAST_SYNC, iso)
+      localStorage.setItem(key(year, NHL_LAST_SYNC), iso)
     }
   } catch {
     // ignore

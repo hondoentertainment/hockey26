@@ -1,4 +1,3 @@
-import { GAMES } from '../config/bracket-2026'
 import type { BracketGame, Picks, RoundIndex } from '../config/bracketTypes'
 
 export type SeriesCorrectAuditRow = {
@@ -14,7 +13,7 @@ export type SeriesCorrectAuditRow = {
 export function buildSeriesCorrectAudit(
   players: ReadonlyArray<{ id: string; name: string; picks: Picks }>,
   results: Picks,
-  games: readonly BracketGame[] = GAMES,
+  games: readonly BracketGame[],
 ): SeriesCorrectAuditRow[] {
   const totalEntries = players.length
 

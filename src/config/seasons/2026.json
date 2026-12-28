@@ -1,7 +1,122 @@
 {
-  "$schemaNote": "Regenerate: npm run participants:from-excel",
-  "source": "Hockey Tracking.xlsx",
-  "defaultPicksPlayerId": "1",
+  "year": 2026,
+  "matchups": {
+    "left": [
+      [
+        "COL",
+        "LAK"
+      ],
+      [
+        "DAL",
+        "MIN"
+      ],
+      [
+        "VGK",
+        "UTA"
+      ],
+      [
+        "EDM",
+        "ANA"
+      ]
+    ],
+    "right": [
+      [
+        "BUF",
+        "BOS"
+      ],
+      [
+        "TBL",
+        "MTL"
+      ],
+      [
+        "CAR",
+        "OTT"
+      ],
+      [
+        "PIT",
+        "PHI"
+      ]
+    ]
+  },
+  "results": {
+    "g1": "COL",
+    "g2": "MIN",
+    "g3": "VGK",
+    "g4": "ANA",
+    "g5": "BUF",
+    "g6": "MTL",
+    "g7": "CAR",
+    "g8": "PHI",
+    "g9": "COL",
+    "g10": "VGK",
+    "g11": "MTL",
+    "g12": "CAR",
+    "g13": "VGK",
+    "g14": "CAR",
+    "g15": "CAR"
+  },
+  "seriesScores": {
+    "g1": {
+      "topWins": 4,
+      "bottomWins": 0
+    },
+    "g2": {
+      "topWins": 2,
+      "bottomWins": 4
+    },
+    "g3": {
+      "topWins": 4,
+      "bottomWins": 2
+    },
+    "g4": {
+      "topWins": 2,
+      "bottomWins": 4
+    },
+    "g5": {
+      "topWins": 4,
+      "bottomWins": 2
+    },
+    "g6": {
+      "topWins": 3,
+      "bottomWins": 4
+    },
+    "g7": {
+      "topWins": 4,
+      "bottomWins": 0
+    },
+    "g8": {
+      "topWins": 2,
+      "bottomWins": 4
+    },
+    "g9": {
+      "topWins": 4,
+      "bottomWins": 1
+    },
+    "g10": {
+      "topWins": 4,
+      "bottomWins": 2
+    },
+    "g11": {
+      "topWins": 3,
+      "bottomWins": 4
+    },
+    "g12": {
+      "topWins": 4,
+      "bottomWins": 0
+    },
+    "g13": {
+      "topWins": 0,
+      "bottomWins": 4
+    },
+    "g14": {
+      "topWins": 1,
+      "bottomWins": 4
+    },
+    "g15": {
+      "topWins": 2,
+      "bottomWins": 4
+    }
+  },
   "players": [
     {
       "id": "1",

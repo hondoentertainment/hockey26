@@ -1,5 +1,4 @@
-import { GAMES } from '../config/bracket-2026'
-import type { Picks } from '../config/bracketTypes'
+import type { BracketGame, Picks } from '../config/bracketTypes'
 import { scoreBracket } from './score'
 
 type ScoreR = ReturnType<typeof scoreBracket>
@@ -18,7 +17,7 @@ export type RankedPlayer = {
 export function buildLeaderboard(
   players: ReadonlyArray<{ id: string; name: string; picks: Picks }>,
   results: Picks,
-  games = GAMES,
+  games: readonly BracketGame[],
 ): RankedPlayer[] {
   const scored = players.map((p) => ({
     id: p.id,

@@ -7,6 +7,8 @@ export type NhlBracketTeam = {
 
 export type NhlPlayoffSeries = {
   playoffRound: number
+  /** A-D: first round, East. E-H: first round, West. Later rounds follow. */
+  seriesLetter?: string
   seriesTitle?: string
   topSeedWins: number
   bottomSeedWins: number

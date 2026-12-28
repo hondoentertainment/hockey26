@@ -1,4 +1,3 @@
-import { GAMES } from '../config/bracket-2026'
 import type { BracketGame, Picks } from '../config/bracketTypes'
 import { scoreBracket } from './score'
 
@@ -80,7 +79,7 @@ function forEachScenario(
 export function buildWinProjection(
   players: readonly PlayerInput[],
   results: Picks,
-  games: readonly BracketGame[] = GAMES,
+  games: readonly BracketGame[],
 ): WinProjectionRow[] {
   const scored = players.map((p) => ({
     id: p.id,

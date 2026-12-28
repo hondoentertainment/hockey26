@@ -1,7 +1,6 @@
-import { POOL_NHL_PATH_YEAR } from '../config/poolNhl'
 import type { NhlPlayoffBracketResponse } from './nhlPlayoffApiTypes'
 
-function bracketUrls(year: number | string): string[] {
+function bracketUrls(year: number): string[] {
   const y = String(year)
   if (import.meta.env.DEV) {
     return [`/nhl-api/v1/playoff-bracket/${y}`]
@@ -13,7 +12,7 @@ function bracketUrls(year: number | string): string[] {
 }
 
 export async function fetchNhlPlayoffBracket(
-  year: number | string = POOL_NHL_PATH_YEAR,
+  year: number,
 ): Promise<NhlPlayoffBracketResponse> {
   const lastError: { message: string }[] = []
   for (const u of bracketUrls(year)) {
