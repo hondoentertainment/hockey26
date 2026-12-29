@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { GAMES, MAX_SCORE, POINTS_BY_ROUND } from '../config/bracket-2026'
+import { MAX_SCORE, POINTS_BY_ROUND } from '../config/bracket'
+import { GAMES } from '../test/season2026'
 import { scoreBracket } from './score'
 import type { Picks } from '../config/bracketTypes'
 

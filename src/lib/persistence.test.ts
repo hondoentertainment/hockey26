@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { loadPicks, loadResults, savePicks } from './persistence'
+import { loadResults, saveResults } from './persistence'
 
 function mockStorage() {
   const store = new Map<string, string>()
@@ -20,13 +20,12 @@ describe('persistence', () => {
     vi.unstubAllGlobals()
   })
 
-  it('round-trips picks', () => {
+  it('keeps each season apart', () => {
     const ls = mockStorage()
     vi.stubGlobal('localStorage', ls)
-    savePicks({ g1: 'COL', g2: 'DAL' })
-    const loaded = loadPicks()
-    expect(loaded.g1).toBe('COL')
-    expect(loaded.g2).toBe('DAL')
+    saveResults(2026, { g1: 'COL', g2: 'DAL' })
+    expect(loadResults(2026)).toEqual({ g1: 'COL', g2: 'DAL' })
+    expect(loadResults(2027)).toEqual({})
   })
 
   it('returns {} for invalid JSON', () => {
@@ -35,7 +34,7 @@ describe('persistence', () => {
       setItem: () => {},
       removeItem: () => {},
     })
-    expect(loadPicks()).toEqual({})
+    expect(loadResults(2026)).toEqual({})
   })
 
   it('returns {} for array JSON', () => {
@@ -44,6 +43,6 @@ describe('persistence', () => {
       setItem: () => {},
       removeItem: () => {},
     })
-    expect(loadResults()).toEqual({})
+    expect(loadResults(2026)).toEqual({})
   })
 })

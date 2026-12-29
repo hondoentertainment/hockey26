@@ -1,7 +1,13 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+
+// The site opens on the newest season. Pin the finished one so that adding a season can't change these.
+vi.mock('./config/seasons', async (original) => {
+  const { SEASONS } = await original<typeof import('./config/seasons')>()
+  return { SEASONS: SEASONS.filter((s) => s.year === 2026) }
+})
 
 // Navigation is hash-driven; jsdom dispatches `hashchange` asynchronously, so
 // page transitions are awaited via findBy* rather than asserted synchronously.
@@ -15,12 +21,13 @@ describe('App navigation and Win % tab', () => {
     window.location.hash = ''
   })
 
-  it('shows three nav tabs including Win %', () => {
+  it('shows a nav button for every page', () => {
     render(<App />)
     const nav = screen.getByRole('navigation', { name: /page navigation/i })
-    within(nav).getByRole('button', { name: /public results/i })
+    within(nav).getByRole('button', { name: /^results$/i })
     within(nav).getByRole('button', { name: /win %/i })
-    within(nav).getByRole('button', { name: /^admin$/i })
+    within(nav).getByRole('button', { name: /^make picks$/i })
+    within(nav).getByRole('button', { name: /^what if$/i })
   })
 
   it('opens the Win % tab and renders the projection table', async () => {
@@ -45,7 +52,7 @@ describe('App navigation and Win % tab', () => {
     within(table).getByText('Jay')
   })
 
-  it('switches back to Public results from the Win % tab', async () => {
+  it('switches back to Results from the Win % tab', async () => {
     window.location.hash = '#win'
     render(<App />)
     expect(
@@ -53,8 +60,28 @@ describe('App navigation and Win % tab', () => {
     ).toBeInTheDocument()
 
     const nav = screen.getByRole('navigation', { name: /page navigation/i })
-    fireEvent.click(within(nav).getByRole('button', { name: /public results/i }))
+    fireEvent.click(within(nav).getByRole('button', { name: /^results$/i }))
 
     await screen.findByRole('heading', { name: /stanley cup pool results/i })
+  })
+
+  it("opens a person's bracket from the standings", async () => {
+    render(<App />)
+    const jay = screen.getAllByRole('link', { name: 'Jay' })[0]!
+    window.location.hash = jay.getAttribute('href')!
+    await screen.findByRole('heading', { level: 1, name: /jay’s bracket/i })
+    expect(screen.getAllByText(/\((right|wrong)\)/).length).toBeGreaterThan(0)
+  })
+
+  it('closes entries once the playoffs have started', () => {
+    window.location.hash = '#entry'
+    render(<App />)
+    screen.getByText(/entries for 2026 are closed/i)
+  })
+
+  it('explains a damaged entry link', () => {
+    window.location.hash = '#entry/2026.0101.Kim'
+    render(<App />)
+    expect(screen.getByRole('alert')).toHaveTextContent(/isn’t complete/i)
   })
 })

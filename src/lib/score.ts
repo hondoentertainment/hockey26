@@ -1,14 +1,10 @@
-import {
-  GAMES,
-  MAX_SCORE,
-  POINTS_BY_ROUND,
-} from '../config/bracket-2026'
+import { POINTS_BY_ROUND } from '../config/bracket'
 import type { BracketGame, Picks } from '../config/bracketTypes'
 
 export function scoreBracket(
   picks: Picks,
   results: Picks,
-  games: readonly BracketGame[] = GAMES,
+  games: readonly BracketGame[],
 ): {
   total: number
   byRound: readonly [number, number, number, number]
@@ -29,5 +25,3 @@ export function scoreBracket(
   }
   return { total, byRound }
 }
-
-export { MAX_SCORE, POINTS_BY_ROUND }

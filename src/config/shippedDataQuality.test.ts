@@ -1,23 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import {
-  GAMES,
-  allGameIds,
-  getGameById,
-  teamByAbbr,
-} from './bracket-2026'
-import type { BracketGame } from './bracketTypes'
-import type { ParticipantsFile } from './participantsFromExcel.schema'
-import poolFile from './participantsFromExcel.json' with { type: 'json' }
-import officialResultsBaseline from './officialResultsBaseline.json' with { type: 'json' }
-import seriesScoresRaw from './seriesScoresBaseline.json' with { type: 'json' }
-import {
-  coerceOfficialResultsByFeeds,
-  getSlotTeams,
-} from '../lib/bracketResolve'
-import type { Picks } from './bracketTypes'
+import { ALL_GAME_IDS as allGameIds } from './bracket'
+import type { BracketGame, Picks } from './bracketTypes'
+import { SEASONS } from './seasons'
+import { coerceOfficialResultsByFeeds, getSlotTeams } from '../lib/bracketResolve'
 
-const ALLOWED_ABBRS = new Set(teamByAbbr.keys())
 const GAME_ID_SET = new Set(allGameIds)
+
+describe.each(SEASONS.map((s) => [s.year, s] as const))('season %i', (_, season) => {
+const GAMES = season.games
+const getGameById = (id: string) => GAMES.find((g) => g.id === id)
+const file = season
+const officialResultsBaseline = season.results
+const seriesScoresRaw = season.seriesScores
+const ALLOWED_ABBRS = new Set(GAMES.flatMap((g) => (g.kind === 'r1' ? [g.top.abbr, g.bottom.abbr] : [])))
 
 function isSchemaNoteKey(k: string): boolean {
   return k.startsWith('$')
@@ -69,20 +64,10 @@ function seriesEntries(): [string, { topWins: number; bottomWins: number }][] {
 }
 
 describe('shipped participants (Excel import)', () => {
-  const file = poolFile as ParticipantsFile & Record<string, unknown>
-
   it('has players and unique ids', () => {
     const players = file.players ?? []
-    expect(players.length).toBeGreaterThan(0)
     const ids = players.map((p) => p.id)
     expect(new Set(ids).size).toBe(ids.length)
-  })
-
-  it('defaultPicksPlayerId points at an existing player when set', () => {
-    const players = file.players ?? []
-    const d = file.defaultPicksPlayerId
-    if (d == null || d === '') return
-    expect(players.some((p) => p.id === d)).toBe(true)
   })
 
   it('every player has exactly the bracket game ids and valid pick abbrs', () => {
@@ -133,7 +118,7 @@ describe('shipped official results baseline', () => {
   })
 
   it('KO slots: no winner while a feeder is still undecided (after feed coercion)', () => {
-    const coerced = coerceOfficialResultsByFeeds(picks as Picks)
+    const coerced = coerceOfficialResultsByFeeds(picks as Picks, GAMES)
     for (const g of GAMES) {
       if (g.kind !== 'ko') continue
       const { top, bottom } = getSlotTeams(g, coerced)
@@ -156,14 +141,10 @@ describe('shipped official results baseline', () => {
 describe('shipped series scores baseline', () => {
   const seriesList = seriesEntries()
 
-  it('entries are well-formed and keyed by real games', () => {
-    expect(seriesList.length).toBeGreaterThan(0)
-  })
-
   it('when a series is decided (4 wins), official winner matches score orientation', () => {
     const raw = officialResultsBaseline as Record<string, unknown>
     const picks = officialPicksFromJson(raw)
-    const coerced = coerceOfficialResultsByFeeds(picks as Picks)
+    const coerced = coerceOfficialResultsByFeeds(picks as Picks, GAMES)
 
     for (const [gid, sc] of seriesList) {
       const g = getGameById(gid) as BracketGame
@@ -187,4 +168,5 @@ describe('shipped series scores baseline', () => {
       }
     }
   })
+})
 })

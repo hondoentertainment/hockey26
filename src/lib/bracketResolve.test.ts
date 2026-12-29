@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GAMES, getGameById } from '../config/bracket-2026'
+import { GAMES, getGameById } from '../test/season2026'
 import type { Picks } from '../config/bracketTypes'
 import {
   coerceOfficialResultsByFeeds,

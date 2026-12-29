@@ -1,4 +1,4 @@
-import { POINTS_BY_ROUND } from '../config/bracket-2026'
+import { POINTS_BY_ROUND } from '../config/bracket'
 import type { BracketGame, Picks, Team } from '../config/bracketTypes'
 import { getSlotTeams } from '../lib/bracketResolve'
 
@@ -17,7 +17,9 @@ type Props = {
   layout?: 'default' | 'bracket'
   /** Win counts for the current series. Shown only when series is in progress. */
   seriesScore?: { topWins: number; bottomWins: number } | null
-  onPick: (gameId: string, abbr: string) => void
+  /** Official winners. When given, picks are marked right or wrong. */
+  results?: Picks
+  onPick?: (gameId: string, abbr: string) => void
 }
 
 const ROUND_TITLES = [
@@ -34,6 +36,7 @@ export function BracketGameCard({
   interactive = true,
   layout = 'default',
   seriesScore = null,
+  results,
   onPick,
 }: Props) {
   const pts = POINTS_BY_ROUND[game.round]
@@ -46,8 +49,10 @@ export function BracketGameCard({
     mode === 'picks'
       ? interactive
         ? 'Pick a winner'
-        : 'Picks (from pool import, read-only)'
+        : 'Pick'
       : 'Set the winner'
+  const winner = results?.[game.id] ?? null
+  const verdict = picked == null || winner == null ? null : picked === winner ? 'right' : 'wrong'
   const bracketMode = layout === 'bracket'
 
   return (
@@ -68,8 +73,9 @@ export function BracketGameCard({
           team={top}
           disabled={topDisabled}
           selected={picked}
+          verdict={verdict}
           interactive={interactive}
-          onPick={() => top && onPick(game.id, top.abbr)}
+          onPick={() => top && onPick?.(game.id, top.abbr)}
         />
         <span className="game-card__vs" aria-hidden="true">
           {seriesScore != null &&
@@ -82,8 +88,9 @@ export function BracketGameCard({
           team={bottom}
           disabled={bottomDisabled}
           selected={picked}
+          verdict={verdict}
           interactive={interactive}
-          onPick={() => bottom && onPick(game.id, bottom.abbr)}
+          onPick={() => bottom && onPick?.(game.id, bottom.abbr)}
         />
       </div>
     </div>
@@ -94,12 +101,14 @@ function TeamButton({
   team,
   disabled,
   selected,
+  verdict,
   interactive,
   onPick,
 }: {
   team: Team | null
   disabled: boolean
   selected: string | null
+  verdict: 'right' | 'wrong' | null
   interactive: boolean
   onPick: () => void
 }) {
@@ -111,7 +120,7 @@ function TeamButton({
       type="button"
       className={
         isOn
-          ? 'team-btn team-btn--selected'
+          ? `team-btn team-btn--selected${verdict ? ` team-btn--${verdict}` : ''}`
           : interactive
             ? 'team-btn'
             : 'team-btn team-btn--noninteractive'
@@ -125,6 +134,7 @@ function TeamButton({
     >
       <span className="team-btn__abbr">{abbr}</span>
       {name ? <span className="team-btn__name">{name}</span> : null}
+      {isOn && verdict ? <span className="visually-hidden"> ({verdict})</span> : null}
     </button>
   )
 }

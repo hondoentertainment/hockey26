@@ -1,5 +1,5 @@
-import { GAMES, teamByAbbr } from '../config/bracket-2026'
-import type { BracketGame, Picks, Team } from '../config/bracketTypes'
+import { t } from '../config/nhlTeamNames.ts'
+import type { BracketGame, Picks, Team } from '../config/bracketTypes.ts'
 
 export function getSlotTeams(
   game: BracketGame,
@@ -18,7 +18,7 @@ export function getSlotTeams(
 function slotFromFeed(feedGameId: string, state: Picks): Team | null {
   const w = state[feedGameId] ?? null
   if (w == null || w === '') return null
-  return teamByAbbr.get(w) ?? null
+  return t(w)
 }
 
 /**
@@ -28,7 +28,7 @@ function slotFromFeed(feedGameId: string, state: Picks): Team | null {
  */
 export function coerceOfficialResultsByFeeds(
   results: Picks,
-  games: readonly BracketGame[] = GAMES,
+  games: readonly BracketGame[],
 ): Picks {
   const out: Picks = { ...results }
   let changed = true

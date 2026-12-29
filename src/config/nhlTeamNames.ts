@@ -1,4 +1,4 @@
-import type { Team } from './bracketTypes'
+import type { Team } from './bracketTypes.ts'
 
 /**
  * Long names for NHL-style abbreviations (pool display; extend as needed).

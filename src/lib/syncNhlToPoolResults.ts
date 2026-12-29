@@ -1,10 +1,9 @@
-import { GAMES } from '../config/bracket-2026'
-import type { BracketGame, Picks } from '../config/bracketTypes'
-import { normalizePoolAbbr, teamPairKey } from './nhlAbbr'
+import type { BracketGame, Picks } from '../config/bracketTypes.ts'
+import { normalizePoolAbbr, teamPairKey } from './nhlAbbr.ts'
 import type {
   NhlPlayoffBracketResponse,
   NhlPlayoffSeries,
-} from './nhlPlayoffApiTypes'
+} from './nhlPlayoffApiTypes.ts'
 
 function buildSeriesByRoundAndPair(
   data: NhlPlayoffBracketResponse,
@@ -46,7 +45,7 @@ export function winnerAbbrFromSeries(s: NhlPlayoffSeries): string | null {
  */
 export function buildOfficialResultsFromNhlBracket(
   data: NhlPlayoffBracketResponse,
-  games: readonly BracketGame[] = GAMES,
+  games: readonly BracketGame[],
 ): Picks {
   const index = buildSeriesByRoundAndPair(data)
   const out: Picks = {}

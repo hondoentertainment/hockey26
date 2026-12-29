@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getGameById } from '../config/bracket-2026'
+import { getGameById } from '../test/season2026'
 import { BracketGameCard } from './BracketGameCard'
 
 describe('BracketGameCard', () => {
