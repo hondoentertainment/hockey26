@@ -4,6 +4,7 @@ import type { Picks } from './config/bracketTypes'
 import { SEASONS, type Season } from './config/seasons'
 import { BracketBoard } from './components/BracketBoard'
 import { EntryPage } from './components/EntryPage'
+import { RacePage } from './components/RacePage'
 import {
   coerceOfficialResultsByFeeds,
   dependentGameIds,
@@ -23,7 +24,6 @@ import { fetchNhlPlayoffBracket } from './lib/fetchNhlPlayoffBracket'
 import { buildOfficialResultsFromNhlBracket } from './lib/syncNhlToPoolResults'
 import { buildLeaderboard } from './lib/rankings'
 import { buildSeriesCorrectAudit } from './lib/seriesCorrectAudit'
-import { buildWinProjection } from './lib/winProjection'
 import './App.css'
 
 const RAW_PICK_COLUMNS = [
@@ -136,12 +136,6 @@ function formatPercent(value: number): string {
   return `${Math.round(value * 100)}%`
 }
 
-function formatChampionPct(value: number): string {
-  if (value <= 0) return '0%'
-  if (value < 0.005) return '<1%'
-  return `${Math.round(value * 100)}%`
-}
-
 export default function App() {
   const [route, setRoute] = useState<Route>(routeFromHash)
   const [year, setYear] = useState(SEASONS[0]!.year)
@@ -215,16 +209,6 @@ function SeasonPages({
   const seriesCorrectAudit = useMemo(
     () => buildSeriesCorrectAudit(poolPlayers, results, GAMES),
     [results, poolPlayers, GAMES],
-  )
-
-  const winProjection = useMemo(
-    () => buildWinProjection(poolPlayers, results, GAMES),
-    [results, poolPlayers, GAMES],
-  )
-
-  const undecidedSeries = useMemo(
-    () => ALL_GAME_IDS.filter((id) => (results[id] ?? null) == null).length,
-    [results],
   )
 
   const hasOfficialResults = useMemo(
@@ -365,7 +349,10 @@ function SeasonPages({
           <p className="app__lede">
             {row.total} point{row.total === 1 ? '' : 's'}, rank {row.rank} of{' '}
             {poolPlayers.length}. Green picks were right and struck-out picks were
-            wrong.
+            wrong.{' '}
+            <a className="app__inlistLink" href={`#win/${player.id}`}>
+              See their chances and who to cheer for
+            </a>
           </p>
         </header>
         <BracketBoard games={GAMES} state={player.picks} results={results} mode="picks" />
@@ -385,15 +372,12 @@ function SeasonPages({
             </div>
           </div>
           <p className="app__lede">
-            Projected chance to win the pool and pick accuracy for every entry
-            in the pool. The chances change whenever a series is decided.
+            Everyone’s chance to win the pool, and who to cheer for. Go back to any
+            round to see how the race looked then.
           </p>
         </header>
         <main>
-          <WinPercentTable
-            rows={winProjection}
-            undecidedSeries={undecidedSeries}
-          />
+          <RacePage season={season} results={results} playerId={param} />
         </main>
       </div>
     )
@@ -949,94 +933,6 @@ function PageNav({
         </label>
       ) : null}
     </nav>
-  )
-}
-
-function WinPercentTable({
-  rows,
-  undecidedSeries,
-}: {
-  rows: ReturnType<typeof buildWinProjection>
-  undecidedSeries: number
-}) {
-  return (
-    <section className="winpct" aria-label="Win percentage">
-      <h2 className="standings__title standings__title--emph">
-        Projected standings
-      </h2>
-      <p className="standings__sub">
-        {undecidedSeries > 0 ? (
-          <>
-            <strong>Chance to win</strong> projects every one of the{' '}
-            {undecidedSeries} undecided{' '}
-            {undecidedSeries === 1 ? 'series' : 'series'} as a 50/50 coin flip,
-            then counts the share of outcomes where each entry finishes first
-            (ties split the credit). <strong>Accuracy</strong> is correct picks
-            over series already decided. Based on official results — no team
-            strength is assumed.
-          </>
-        ) : (
-          <>
-            All series are decided, so <strong>chance to win</strong> reflects
-            the final standings. <strong>Accuracy</strong> is correct picks over
-            all decided series.
-          </>
-        )}
-      </p>
-      <div className="standings__tableWrap">
-        <table className="standings__table winpct__table">
-          <thead>
-            <tr>
-              <th scope="col">Rank</th>
-              <th scope="col">Name</th>
-              <th scope="col">Pts</th>
-              <th scope="col">Chance to win</th>
-              <th scope="col">Accuracy</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td className="standings__num">{row.rank}</td>
-                <td className="standings__name">{row.name}</td>
-                <td className="standings__num standings__num--total">
-                  {row.total}
-                </td>
-                <td className="standings__num">
-                  <div className="winpct__chance">
-                    <span
-                      className="winpct__barTrack"
-                      aria-hidden="true"
-                    >
-                      <span
-                        className="winpct__bar"
-                        style={{ width: formatPercent(row.championPct) }}
-                      />
-                    </span>
-                    <span className="winpct__chanceVal">
-                      {formatChampionPct(row.championPct)}
-                    </span>
-                  </div>
-                </td>
-                <td className="standings__num">
-                  {row.decidedPicks > 0 ? (
-                    <>
-                      {formatPercent(row.pickAccuracy)}
-                      <span className="winpct__accMeta">
-                        {' '}
-                        {row.correctPicks}/{row.decidedPicks}
-                      </span>
-                    </>
-                  ) : (
-                    '—'
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
   )
 }
 

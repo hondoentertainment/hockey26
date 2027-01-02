@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { SEASON_2026 } from './test/season2026'
 
 // The site opens on the newest season. Pin the finished one so that adding a season can't change these.
 vi.mock('./config/seasons', async (original) => {
@@ -63,6 +64,18 @@ describe('App navigation and Win % tab', () => {
     fireEvent.click(within(nav).getByRole('button', { name: /^results$/i }))
 
     await screen.findByRole('heading', { name: /stanley cup pool results/i })
+  })
+
+  it('shows who a person had to cheer for, round by round', async () => {
+    const jay = SEASON_2026.players.find((p) => p.name === 'Jay')!
+    window.location.hash = `#win/${jay.id}`
+    render(<App />)
+    screen.getByRole('heading', { name: /jay/i, level: 2 })
+    fireEvent.click(screen.getByRole('button', { name: 'Before the Final' }))
+    const guide = screen.getByRole('region', { name: 'Cheering guide for Jay' })
+    within(guide).getByText(/had to cheer for/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+    expect(within(guide).getAllByText(/if they lose/).length).toBeGreaterThan(4)
   })
 
   it("opens a person's bracket from the standings", async () => {

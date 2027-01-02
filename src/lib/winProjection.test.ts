@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { buildWinProjection } from './winProjection'
-import type { BracketGame, Team } from '../config/bracketTypes'
+import { cheeringGuide, projectPool, seriesChance, stages } from './winProjection'
+import type { BracketGame, Picks, Team } from '../config/bracketTypes'
+import { GAMES, SEASON_2026 } from '../test/season2026'
+
+const buildWinProjection = (...args: Parameters<typeof projectPool>) => projectPool(...args).rows
 
 const team = (abbr: string): Team => ({ abbr, name: abbr })
 
@@ -122,5 +125,75 @@ describe('buildWinProjection', () => {
     )
     const sum = rows.reduce((s, r) => s + r.championPct, 0)
     expect(sum).toBeCloseTo(1)
+  })
+})
+
+describe('series scores', () => {
+  it('gives the team in front a better chance', () => {
+    expect(seriesChance({ topWins: 0, bottomWins: 0 })).toBe(0.5)
+    expect(seriesChance({ topWins: 3, bottomWins: 0 })).toBe(0.9375)
+    expect(seriesChance({ topWins: 2, bottomWins: 3 })).toBe(0.25)
+    expect(seriesChance({ topWins: 1, bottomWins: 4 })).toBe(0)
+  })
+
+  it('carry through to the chance to win the pool', () => {
+    const rows = buildWinProjection(
+      [
+        { id: 'a', name: 'A', picks: { g1: 'X' } },
+        { id: 'b', name: 'B', picks: { g1: 'Y' } },
+      ],
+      {},
+      [r1('g1', 'X', 'Y')],
+      { g1: { topWins: 3, bottomWins: 0 } },
+    )
+    expect(rows.map((r) => r.championPct)).toEqual([0.9375, 0.0625])
+  })
+})
+
+describe('cheeringGuide', () => {
+  const games = [r1('g1', 'X', 'Y'), r1('g2', 'Z', 'W'), ko('g3', ['g1', 'g2'], 1)]
+  const players = [
+    { id: 'a', name: 'A', picks: { g1: 'X', g2: 'Z', g3: 'X' } },
+    { id: 'b', name: 'B', picks: { g1: 'Y', g2: 'Z', g3: 'Y' } },
+  ]
+
+  it('names the team to cheer for, the biggest swing first', () => {
+    const guide = cheeringGuide(projectPool(players, {}, games).open, 'a')
+    expect(guide.map((c) => [c.gameId, c.team, c.opponent])).toEqual([
+      ['g1', 'X', 'Y'],
+      ['g2', 'Z', 'W'],
+    ])
+    expect(guide[0]).toMatchObject({ ifWin: 1, ifLose: 0 })
+    // Both picked Z, so that series changes nothing between them.
+    expect(guide[1]!.ifWin - guide[1]!.ifLose).toBeCloseTo(0)
+  })
+
+  it('leaves out a series until both teams are known', () => {
+    const ids = (results: Picks) => projectPool(players, results, games).open.map((o) => o.gameId)
+    expect(ids({ g1: 'X' })).toEqual(['g2'])
+    expect(ids({ g1: 'X', g2: 'Z' })).toEqual(['g3'])
+    expect(ids({ g1: 'X', g2: 'Z', g3: 'Z' })).toEqual([])
+  })
+
+  it('agrees with the overall chance on the real 2026 pool', () => {
+    for (const { results, round } of stages(SEASON_2026.results, GAMES)) {
+      const { rows, open } = projectPool(SEASON_2026.players, results, GAMES)
+      expect(rows.reduce((s, r) => s + r.championPct, 0)).toBeCloseTo(1)
+      expect(open).toHaveLength([8, 4, 2, 1, 0][round]!)
+      for (const row of rows)
+        for (const o of open) {
+          const [top, bottom] = o.chances[row.id]!
+          expect((top + bottom) / 2).toBeCloseTo(row.championPct)
+        }
+    }
+  })
+})
+
+describe('stages', () => {
+  it('goes back to the start of each round that has begun', () => {
+    expect(stages({}, GAMES).map((s) => s.round)).toEqual([4])
+    const afterTwo = stages({ ...SEASON_2026.results, g13: null, g14: null, g15: null }, GAMES)
+    expect(afterTwo.map((s) => s.round)).toEqual([0, 1, 4])
+    expect(Object.keys(afterTwo[1]!.results)).toHaveLength(8)
   })
 })
