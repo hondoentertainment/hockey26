@@ -1,5 +1,6 @@
-import type { BracketGame, Picks } from '../config/bracketTypes'
-import { scoreBracket } from './score'
+import { POINTS_BY_ROUND } from '../config/bracket'
+import type { BracketGame, Picks, RoundIndex } from '../config/bracketTypes'
+import type { SeriesScore } from '../config/seasonFile'
 
 export type WinProjectionRow = {
   id: string
@@ -18,121 +19,160 @@ export type WinProjectionRow = {
   pickAccuracy: number
 }
 
+/** A series whose two teams are known but whose winner is not. */
+export type OpenSeries = {
+  gameId: string
+  round: RoundIndex
+  teams: [string, string]
+  /** Each entry's chance to win the pool if the first or the second team wins. */
+  chances: Record<string, [number, number]>
+}
+
 type PlayerInput = { id: string; name: string; picks: Picks }
 
-function isDecided(v: string | null | undefined): v is string {
-  return v != null && v !== ''
+const isDecided = (v: string | null | undefined): v is string => v != null && v !== ''
+
+/** Chance that the first team wins a best of seven from this score, each game being 50/50. */
+export function seriesChance({ topWins, bottomWins }: SeriesScore): number {
+  if (topWins >= 4) return 1
+  if (bottomWins >= 4) return 0
+  return (
+    (seriesChance({ topWins: topWins + 1, bottomWins }) +
+      seriesChance({ topWins, bottomWins: bottomWins + 1 })) /
+    2
+  )
 }
 
-/**
- * The two team abbreviations competing in `game` given current state, or null
- * if a feeder is not yet resolved. A knockout slot is filled by the winner
- * abbreviation already recorded for each feeder game.
- */
-function slotAbbrs(game: BracketGame, state: Picks): [string, string] | null {
+/** The teams in a series, or null until both are known. */
+export function seriesTeams(game: BracketGame, results: Picks): [string, string] | null {
   if (game.kind === 'r1') return [game.top.abbr, game.bottom.abbr]
-  const [a, b] = game.feeds
-  const wa = state[a]
-  const wb = state[b]
-  if (!isDecided(wa) || !isDecided(wb)) return null
-  return [wa, wb]
+  const [a, b] = game.feeds.map((id) => results[id])
+  return isDecided(a) && isDecided(b) ? [a, b] : null
 }
 
 /**
- * Enumerate every way the remaining undecided series can finish and invoke
- * `visit` once per complete bracket. `GAMES` is topologically ordered, so the
- * earliest undecided game always has both feeders resolved; resolving it first
- * keeps the recursion valid. With 15 games the tree is at most 2^15 leaves.
+ * Plays out every way the remaining series can end, at most 2^15 of them. Each game is 50/50, so a
+ * team that leads its series is likelier to win it. Entries tied for first share the win.
  */
-function forEachScenario(
-  base: Picks,
-  games: readonly BracketGame[],
-  visit: (full: Picks) => void,
-): void {
-  const work: Picks = { ...base }
-  const rec = (): void => {
-    const next = games.find((g) => !isDecided(work[g.id]))
-    if (!next) {
-      visit(work)
-      return
-    }
-    const teams = slotAbbrs(next, work)
-    if (!teams) {
-      // Unresolvable feeder (should not happen for the earliest undecided game).
-      visit(work)
-      return
-    }
-    for (const w of teams) {
-      work[next.id] = w
-      rec()
-    }
-    work[next.id] = null
-  }
-  rec()
-}
-
-/**
- * Projects each entry's chance to win the pool by enumerating every remaining
- * series outcome as a coin flip, plus a pick-accuracy rate over decided series.
- * Ties for the lead in a scenario split the win credit so championPct sums to 1.
- */
-export function buildWinProjection(
+export function projectPool(
   players: readonly PlayerInput[],
   results: Picks,
   games: readonly BracketGame[],
-): WinProjectionRow[] {
-  const scored = players.map((p) => ({
-    id: p.id,
-    name: p.name,
-    picks: p.picks,
-    total: scoreBracket(p.picks, results, games).total,
-  }))
+  seriesScores: Record<string, SeriesScore> = {},
+): { rows: WinProjectionRow[]; open: OpenSeries[] } {
+  const count = players.length
+  const decided = games.filter((g) => isDecided(results[g.id]))
+  const undecided = games.filter((g) => !isDecided(results[g.id]))
+  const correct = players.map((p) => decided.filter((g) => p.picks[g.id] === results[g.id]))
+  const totals = correct.map((list) => list.reduce((n, g) => n + POINTS_BY_ROUND[g.round], 0))
 
-  const decidedIds = games
-    .filter((g) => isDecided(results[g.id]))
-    .map((g) => g.id)
-
-  const winShare = new Map<string, number>()
-  for (const p of players) winShare.set(p.id, 0)
-
-  let scenarioCount = 0
-  forEachScenario(results, games, (full) => {
-    scenarioCount++
-    let max = -Infinity
-    const totals = scored.map((p) => {
-      const t = scoreBracket(p.picks, full, games).total
-      if (t > max) max = t
-      return t
-    })
-    const leaderIds = scored
-      .filter((_, i) => totals[i] === max)
-      .map((p) => p.id)
-    const credit = 1 / leaderIds.length
-    for (const id of leaderIds) {
-      winShare.set(id, (winShare.get(id) ?? 0) + credit)
-    }
+  const firsts = new Float64Array(count)
+  const open = undecided.flatMap((game, index) => {
+    const teams = seriesTeams(game, results)
+    return teams ? [{ game, index, teams, firsts: [new Float64Array(count), new Float64Array(count)] as const }] : []
   })
+  const topChance = undecided.map((g) => seriesChance(seriesScores[g.id] ?? { topWins: 0, bottomWins: 0 }))
 
-  const rows: WinProjectionRow[] = scored.map((p) => {
-    const correctPicks = decidedIds.reduce(
-      (n, id) => n + ((p.picks[id] ?? null) === results[id] ? 1 : 0),
-      0,
-    )
-    return {
+  const state: Picks = { ...results }
+  const scores = [...totals]
+  const sides = undecided.map(() => 0)
+
+  const play = (index: number, chance: number): void => {
+    if (chance === 0) return
+    if (index === undecided.length) {
+      const best = Math.max(...scores)
+      const leaders = scores.flatMap((s, i) => (s === best ? [i] : []))
+      const credit = chance / leaders.length
+      for (const i of leaders) {
+        firsts[i]! += credit
+        for (const o of open) o.firsts[sides[o.index] as 0 | 1][i]! += credit
+      }
+      return
+    }
+    // Games are listed in round order, so both teams are known by now.
+    const game = undecided[index]!
+    const teams = seriesTeams(game, state)!
+    const points = POINTS_BY_ROUND[game.round]
+    for (const side of [0, 1] as const) {
+      state[game.id] = teams[side]
+      sides[index] = side
+      const right = players.map((p) => p.picks[game.id] === teams[side])
+      right.forEach((r, i) => r && (scores[i]! += points))
+      play(index + 1, chance * (side === 0 ? topChance[index]! : 1 - topChance[index]!))
+      right.forEach((r, i) => r && (scores[i]! -= points))
+    }
+    state[game.id] = null
+  }
+  if (count > 0) play(0, 1)
+
+  const rows = players.map(
+    (p, i): WinProjectionRow => ({
       id: p.id,
       name: p.name,
-      total: p.total,
-      rank: 1 + scored.filter((x) => x.total > p.total).length,
-      championPct: scenarioCount > 0 ? (winShare.get(p.id) ?? 0) / scenarioCount : 0,
-      decidedPicks: decidedIds.length,
-      correctPicks,
-      pickAccuracy: decidedIds.length > 0 ? correctPicks / decidedIds.length : 0,
-    }
-  })
+      total: totals[i]!,
+      rank: 1 + totals.filter((t) => t > totals[i]!).length,
+      championPct: firsts[i]!,
+      decidedPicks: decided.length,
+      correctPicks: correct[i]!.length,
+      pickAccuracy: decided.length > 0 ? correct[i]!.length / decided.length : 0,
+    }),
+  )
+  rows.sort((a, b) => b.championPct - a.championPct || b.total - a.total || a.name.localeCompare(b.name))
 
-  return rows.sort((a, b) => {
-    if (b.championPct !== a.championPct) return b.championPct - a.championPct
-    if (b.total !== a.total) return b.total - a.total
-    return a.name.localeCompare(b.name)
-  })
+  return {
+    rows,
+    open: open.map(({ game, index, teams, firsts: [top, bottom] }) => ({
+      gameId: game.id,
+      round: game.round,
+      teams,
+      chances: Object.fromEntries(
+        players.map((p, i) => [
+          p.id,
+          [
+            topChance[index]! > 0 ? top[i]! / topChance[index]! : 0,
+            topChance[index]! < 1 ? bottom[i]! / (1 - topChance[index]!) : 0,
+          ],
+        ]),
+      ),
+    })),
+  }
+}
+
+export type Cheer = {
+  gameId: string
+  round: RoundIndex
+  /** The team to cheer for, and the one they play. */
+  team: string
+  opponent: string
+  /** Chance to win the pool if that team wins, and if it loses. */
+  ifWin: number
+  ifLose: number
+}
+
+/** Who one entry should cheer for, the series that matters most first. */
+export function cheeringGuide(open: readonly OpenSeries[], playerId: string): Cheer[] {
+  return open
+    .map(({ gameId, round, teams, chances }) => {
+      const [top, bottom] = chances[playerId] ?? [0, 0]
+      const side = top >= bottom ? 0 : 1
+      return {
+        gameId,
+        round,
+        team: teams[side],
+        opponent: teams[1 - side]!,
+        ifWin: Math.max(top, bottom),
+        ifLose: Math.min(top, bottom),
+      }
+    })
+    .sort((a, b) => b.ifWin - b.ifLose - (a.ifWin - a.ifLose))
+}
+
+/** The results as they stood before each round that has been played, and now. */
+export function stages(results: Picks, games: readonly BracketGame[]): { round: number; results: Picks }[] {
+  const decidedIn = (round: number) => games.some((g) => g.round === round && isDecided(results[g.id]))
+  const past = [0, 1, 2, 3].filter(decidedIn).map((round) => ({
+    round,
+    results: Object.fromEntries(games.filter((g) => g.round < round).map((g) => [g.id, results[g.id] ?? null])),
+  }))
+  return [...past, { round: 4, results }]
 }

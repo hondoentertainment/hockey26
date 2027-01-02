@@ -6,6 +6,8 @@ this repository.
 
 - **Results**: the official bracket and the standings. Choose a name to see that person's bracket.
 - **Win %**: each person's chance of finishing first, from every way the remaining series can end.
+  Choose a name to see who that person should cheer for and how much each series matters to them.
+  Go back to any round to see how the race looked then. `#win/<number>` links straight to a person.
 - **Make picks**: fill in a bracket and copy it as a link. Open until the first game is recorded.
 - **What if**: try other results or scores. Changes stay in your browser.
 

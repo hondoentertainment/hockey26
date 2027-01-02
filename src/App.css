@@ -1349,6 +1349,111 @@
   clip-path: inset(50%);
 }
 
+/* --- Win %: stage picker and cheering guide --- */
+.race__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.race__controls .segmented {
+  flex-wrap: wrap;
+}
+
+.race__controls .segmented__btn,
+.race__controls select {
+  min-height: 2.75rem;
+}
+
+.race__prompt {
+  margin: 0 0 1rem;
+}
+
+.race__person {
+  margin-bottom: 1.25rem;
+}
+
+.race__path {
+  display: flex;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 1rem 0;
+  padding: 0;
+  max-width: 36rem;
+}
+
+.race__path li {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  font-size: 0.78rem;
+  line-height: 1.3;
+}
+
+.race__path strong {
+  font-size: 1rem;
+  color: var(--text-h);
+  font-variant-numeric: tabular-nums;
+}
+
+.race__path .is-active span:last-child {
+  color: var(--text-h);
+  font-weight: 600;
+}
+
+.race__column {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  max-width: 3rem;
+  height: 5rem;
+  border-bottom: 1px solid var(--border-strong);
+  margin-bottom: 0.35rem;
+}
+
+.race__column span {
+  width: 100%;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+}
+
+.race__guide {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.race__guide li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.race__guide strong {
+  color: var(--text-h);
+}
+
+.race__guide small {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.race__swing {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.race__mine td {
+  background: var(--accent-muted);
+}
+
 .app__season {
   margin-left: auto;
   font-size: 0.875rem;
@@ -1428,5 +1533,18 @@
 @media (max-width: 560px) {
   .winpct .standings__tableWrap {
     overflow-x: auto;
+  }
+}
+
+/* The percentages must fit a phone; the bars only repeat them. */
+@media (max-width: 40rem) {
+  .winpct__barTrack {
+    display: none;
+  }
+
+  .winpct__table th:nth-child(4),
+  .winpct__table td:nth-child(4) {
+    min-width: 0;
+    width: auto;
   }
 }
